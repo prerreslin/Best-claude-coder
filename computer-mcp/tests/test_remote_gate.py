@@ -231,6 +231,53 @@ def test_stop_ends_a_running_command(remote):
     assert remote.call() == "ok: ran"
 
 
+def test_twenty_commands_at_once_and_one_stop(remote):
+    """Twenty agents: nobody waits for a free worker, and Stop ends all of them together."""
+    panel = remote.synced_panel()
+
+    async def go():
+        tasks = [asyncio.create_task(remote.sleeper()) for _ in range(20)]
+        assert await asyncio.to_thread(until, lambda: len(remote.control._agent_pids) == 20, 20)
+        assert await remote.acall() == "ok: ran"  # the other tools are not held up
+        t0 = time.monotonic()
+        panel.set("stopped")
+        texts = await asyncio.wait_for(asyncio.gather(*tasks), 10)
+        return texts, time.monotonic() - t0
+    texts, seconds = asyncio.run(go())
+    assert all(t.startswith(STOPPED) for t in texts) and seconds < 2
+    assert until(lambda: not any(remote.running(p) for p in remote.control._agent_pids), 10)
+
+
+def test_time_in_the_queue_does_not_count(remote, pkg):
+    remote.configure("[actions]\ntimeout_seconds = 1")
+    remote.synced_panel()
+
+    async def go():
+        def slow(ctx):
+            time.sleep(0.7)
+            return "ok: slow"
+        return await asyncio.gather(*(remote.acall(slow) for _ in range(pkg.runner.WORKERS + 1)))
+    assert set(asyncio.run(go())) == {"ok: slow"}
+
+
+def test_a_call_that_never_got_a_worker_is_dropped(remote, pkg):
+    remote.configure("[actions]\ntimeout_seconds = 1")
+    remote.synced_panel()
+    free = threading.Event()
+
+    async def go():
+        hung = [asyncio.create_task(remote.acall(lambda ctx: free.wait(20) and "ok")) for _ in range(pkg.runner.WORKERS)]
+        await asyncio.sleep(0.2)
+        late = await remote.acall(fail_if_run)
+        return late, await asyncio.gather(*hung)
+    old = remote.runner.ex
+    late, hung = asyncio.run(go())
+    assert "did not start" in late and all("timed out" in t for t in hung)
+    free.set()
+    old.shutdown(wait=True)
+    assert remote.call() == "ok: ran"
+
+
 def test_stop_then_quick_resume_still_ends_the_command(remote):
     panel = remote.synced_panel()
     text, seconds, killed = remote.interrupted(lambda: (panel.set("stopped"), panel.set("running")))

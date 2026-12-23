@@ -27,6 +27,7 @@ PAUSED = "paused by user. Wait and retry later, or ask the user to press Resume.
 USER_ACTIVE = ("error: user is active (mouse/keyboard used recently), real-input fallback was not used. "
                "Retry in a few seconds or use another element.")
 WORKERS = 6
+COMMANDS = 32  # run_command calls at once: their threads only wait for a process, so they need no COM and are cheap
 DEFAULT_AGENT = f"claude-{os.getpid() % 10000}"
 
 
@@ -48,6 +49,7 @@ class Runner:
         self.agent_prefix = ""  # remote mode: marks its calls in the panel and the log
         self.max_command_seconds: float | None = None  # remote mode: the client gives up on longer calls
         self.ex = _new_executor()
+        self.commands = ThreadPoolExecutor(max_workers=COMMANDS, thread_name_prefix="cmd")
         self.ids = itertools.count(1)
 
     def _body(self, fn: Callable[[Ctx], object], ctx: Ctx):
@@ -153,16 +155,23 @@ class Runner:
         ctx.check = lambda: c.check(epoch)
         c.send({"type": "activity", "phase": "start", "id": call_id, "agent": ctx.agent, "tool": tool,
                 "summary": summary})
-        loop = asyncio.get_running_loop()
-        ex = self.ex
-        fut = loop.run_in_executor(ex, self._body, fn, ctx)
-        started = time.monotonic()
+        ex = self.commands if tool == "run_command" else self.ex
+        started = 0.0
+
+        def body():
+            nonlocal started
+            started = time.monotonic()
+            return self._body(fn, ctx)
+
+        queued = time.monotonic()
+        job = ex.submit(body)
+        fut = asyncio.wrap_future(job)
         extra = 30 if tool == "open_app" else 0
         if tool == "run_command":
             extra = float(params.get("timeout_seconds") or 60) + 15
         elif tool == "open_app" and params.get("wait"):
             extra = float(params.get("wait_seconds") or 8) + 30
-        deadline = time.monotonic() + cfg.action_timeout_seconds + extra
+        allowed = cfg.action_timeout_seconds + extra
         while True:
             done, _ = await asyncio.wait({fut}, timeout=0.05)
             if done:
@@ -171,7 +180,11 @@ class Runner:
                 return NO_PANEL
             if c.state == "stopped" or c.epoch != epoch:
                 return STOPPED
-            if time.monotonic() > deadline and c.state != "paused":
+            if time.monotonic() - (started or queued) > allowed and c.state != "paused":
+                if not started:
+                    if job.cancel():
+                        return f"error: {tool} did not start in {allowed:.0f}s, too many calls at once. Retry later."
+                    continue
                 if self.ex is ex:
                     ex.shutdown(wait=False)
                     self.ex = _new_executor()

@@ -30,6 +30,7 @@ VENV = ROOT / ".venv" / "Scripts" / "python.exe"
 PYTHON = str(VENV if VENV.exists() else sys.executable)
 CALLBACK = "https://claude.ai/api/mcp/auth_callback"
 LIMIT = 225  # seconds for the whole run
+AGENTS = 20
 SHARED = [ROOT / ".runtime" / name for name in ("state.json", "remote.json")]
 
 REAL = "--real-tunnel" in sys.argv
@@ -260,20 +261,31 @@ def use_tools(run: Run):
     check("the log marks remote calls", agents == {"duet"}, str(agents))
 
 
+def many_agents(run: Run, pool: ThreadPoolExecutor):
+    t0 = time.monotonic()
+    outs = list(pool.map(lambda i: run.command(f"ping -n 6 127.0.0.1 >nul & echo agent-{i}"), range(AGENTS)))
+    seconds = time.monotonic() - t0
+    good = sum(o.startswith("exit_code: 0") and f"agent-{i}\n" in o for i, o in enumerate(outs))
+    check(f"{AGENTS} commands of 5 s at once, each gets its own answer", good == AGENTS, f"{good} good; {outs[0][:200]}")
+    check("they run side by side", seconds < 20, f"{seconds:.1f} s")
+    print(f"       {AGENTS} commands took {seconds:.1f} s", flush=True)
+
+
 def stop_button(run: Run, pool: ThreadPoolExecutor):
     from computer_mcp import inputsim
-    marker = run.tmp / "started"
-    long_call = pool.submit(run.command, f"echo x> {marker.name} & ping -n 80 127.0.0.1 >nul", cwd=str(run.tmp),
-                            timeout_seconds=85)
+    calls = [pool.submit(run.command, "ping -n 80 127.0.0.1 >nul", timeout_seconds=85) for _ in range(AGENTS)]
 
     def pings():
         return run.descendants("ping")
-    need("a long command runs", until(lambda: marker.exists() and pings(), 20))
+
+    def finished() -> bool:
+        return all(c.done() for c in calls)
+    need(f"{AGENTS} long commands run", until(lambda: len(pings()) >= AGENTS, 30))
     inputsim.send_combo(["ctrl", "alt", "shift"], 0x78)
-    if until(long_call.done, 6):
-        out = long_call.result()
-        check("the hotkey stops a running command", out.startswith("stopped by user"), out[:200])
-        check("the command itself is killed", until(lambda: not pings(), 3))
+    if until(finished, 6):
+        outs = [c.result() for c in calls]
+        check("one hotkey stops every running command", all(o.startswith("stopped by user") for o in outs), outs[0][:200])
+        check("the commands themselves are killed", until(lambda: not pings(), 10))
         out = run.command("echo x")
         check("calls are refused after Stop", out.startswith("stopped by user"), out[:200])
     else:
@@ -283,11 +295,10 @@ def stop_button(run: Run, pool: ThreadPoolExecutor):
     need("the panel is found", panels)
     for p in panels:
         kill(p)
-    if not long_call.done():
-        until(long_call.done, 6)
-        out = long_call.result(0) if long_call.done() else "still running"
-        check("a dead panel ends a running command", out.startswith("stopped: the control panel"), out[:200])
-        check("the command itself is killed", until(lambda: not pings(), 3))
+    if not finished():
+        check("a dead panel ends every running command", until(finished, 6)
+              and all(c.result().startswith("stopped: the control panel") for c in calls))
+        check("the commands themselves are killed", until(lambda: not pings(), 10))
     time.sleep(1)
     out = run.command("echo x")
     check("no panel, no calls", out.startswith("stopped: the control panel"), out[:200])
@@ -330,7 +341,8 @@ def main(run: Run):
     check("the server listens on 127.0.0.1 only", listen == {"127.0.0.1"}, str(listen))
     sign_in(run, code)
     use_tools(run)
-    with ThreadPoolExecutor(1) as pool:
+    with ThreadPoolExecutor(AGENTS) as pool:
+        many_agents(run, pool)
         stop_button(run, pool)
     switch_off(run)
 
