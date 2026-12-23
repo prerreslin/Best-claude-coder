@@ -10,6 +10,12 @@ Before first use, edit `computer-mcp/config.toml` and add password managers, ban
 the agent must never see to `deny_apps`, `deny_folders` and `deny_commands`. The Stop button and `Ctrl+Alt+Pause`
 halt the agent immediately.
 
+The remote mode (`computer-mcp/remote.cmd start`) makes the PC reachable from the internet while its window is open. Access
+needs a token, and a token needs a one-time code shown only in that window. Whoever controls your Claude account can then
+use it: `run_command`, the only tool open by default, reads, changes and deletes anything your Windows user can. The deny
+lists are text patterns and can be bypassed; only a separate Windows account is a real limit. With the `cloudflare` tunnel,
+Cloudflare can read the traffic. Details: [docs/REMOTE.md](computer-mcp/docs/REMOTE.md).
+
 `claude-config/settings.example.json` allows Bash, PowerShell, Edit and Write without prompts. Enable that only on purpose.
 
 ## Reporting a vulnerability

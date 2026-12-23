@@ -108,3 +108,8 @@ timeout_seconds = 15
 [log]
 path = "logs/actions.jsonl"
 max_mb = 20
+
+[remote]                          # remote.cmd start: Claude reaches this PC over the internet (docs/REMOTE.md). Read at start only
+port = 47830                      # local port behind the tunnel, 127.0.0.1 only
+tools = ["run_command"]           # tools the remote side gets, ["*"] = all. run_command alone is already full access
+tunnel = "tailscale"              # "tailscale" = permanent address, free account; "cloudflare" = temporary address, no account

@@ -22,6 +22,7 @@ from .control import Control
 from .errors import Blocked, Paused, Stopped, ToolError, UserActive
 
 STOPPED = "stopped by user. Do not retry or work around it; tell the user and wait until they press Resume."
+NO_PANEL = "stopped: the control panel with the Stop button is not running on the PC. Tell the user and wait."
 PAUSED = "paused by user. Wait and retry later, or ask the user to press Resume."
 USER_ACTIVE = ("error: user is active (mouse/keyboard used recently), real-input fallback was not used. "
                "Retry in a few seconds or use another element.")
@@ -44,6 +45,8 @@ def text_of(result) -> str:
 class Runner:
     def __init__(self, control: Control):
         self.control = control
+        self.agent_prefix = ""  # remote mode: marks its calls in the panel and the log
+        self.max_command_seconds: float | None = None  # remote mode: the client gives up on longer calls
         self.ex = _new_executor()
         self.ids = itertools.count(1)
 
@@ -74,7 +77,10 @@ class Runner:
         cfg = store.get()
         t0 = time.monotonic()
         call_id = next(self.ids)
-        name = (agent or "").strip()[:24] or DEFAULT_AGENT
+        name = (agent or "").strip()[:24]
+        if self.agent_prefix:
+            name = f"{self.agent_prefix}/{name}" if name else self.agent_prefix
+        name = name or DEFAULT_AGENT
         ctx = Ctx(cfg=cfg, check=lambda: None, track_pid=self.control.track_pid, owned=self.control.owns, agent=name,
                   send=self.control.send)
         result = await self._gate_and_run(tool, params, fn, ctx, call_id, summary or tool)
@@ -122,6 +128,12 @@ class Runner:
         if rule:
             return f"blocked by user config: {rule}. Do not try to work around it; tell the user."
         c = self.control
+        if c.no_panel:
+            return NO_PANEL
+        limit = self.max_command_seconds
+        if tool == "run_command" and limit and float(params.get("timeout_seconds") or 60) > limit:
+            return (f"error: timeout_seconds must be at most {limit:.0f} over the remote connection. Start longer work in the "
+                    "background with its output in a log file, then read the log.")
         if c.state == "stopped":
             return STOPPED
         if c.state == "paused":
@@ -155,6 +167,8 @@ class Runner:
             done, _ = await asyncio.wait({fut}, timeout=0.05)
             if done:
                 return fut.result()
+            if c.no_panel:
+                return NO_PANEL
             if c.state == "stopped" or c.epoch != epoch:
                 return STOPPED
             if time.monotonic() > deadline and c.state != "paused":

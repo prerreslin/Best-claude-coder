@@ -23,6 +23,8 @@ class Control:
     def __init__(self):
         self.state = "running"
         self.epoch = 0
+        self.synced = False  # connected to the panel and got its state
+        self.require_panel = False  # remote mode: no Stop button, no calls
         self._panel_epoch: int | None = None
         self._sock: socket.socket | None = None
         self._send_lock = threading.Lock()
@@ -52,6 +54,10 @@ class Control:
     def connected(self) -> bool:
         return self._sock is not None
 
+    @property
+    def no_panel(self) -> bool:
+        return self.require_panel and not self.synced
+
     def track_pid(self, pid: int) -> None:
         self._agent_pids.add(pid)
 
@@ -76,7 +82,7 @@ class Control:
             if time.monotonic() > deadline:
                 raise Paused()
             time.sleep(0.1)
-        if self.state == "stopped" or self.epoch != epoch:
+        if self.state == "stopped" or self.epoch != epoch or self.no_panel:
             raise Stopped()
 
     def send(self, msg: dict) -> None:
@@ -91,6 +97,9 @@ class Control:
                 self._drop()
 
     def _drop(self) -> None:
+        self.synced = False
+        if self.require_panel:
+            self.epoch += 1  # calls that ran without the panel end, even if it comes back at once
         sock, self._sock = self._sock, None
         if sock:
             try:
@@ -134,6 +143,7 @@ class Control:
             self.epoch += 1
         self._panel_epoch = epoch
         self.state = state
+        self.synced = True
         if newly_stopped and store.get().kill_agent_processes_on_stop:
             self.kill_agent_processes()
 

@@ -41,6 +41,9 @@ class Config:
     action_timeout_seconds: float = 15.0
     log_path: str = "logs/actions.jsonl"
     log_max_mb: float = 20.0
+    remote_port: int = 47830
+    remote_tools: tuple[str, ...] = ("run_command",)
+    remote_tunnel: str = "tailscale"
 
     @property
     def allow_real_input(self) -> bool:
@@ -67,6 +70,7 @@ _SECTIONS = {
     "output": {"max_chars": "max_chars", "max_nodes": "max_nodes", "max_lines": "max_lines", "list_items": "list_items"},
     "actions": {"timeout_seconds": "action_timeout_seconds"},
     "log": {"path": "log_path", "max_mb": "log_max_mb"},
+    "remote": {"port": "remote_port", "tools": "remote_tools", "tunnel": "remote_tunnel"},
 }
 _LISTS = ("deny_apps", "deny_folders", "deny_commands", "deny_sites", "deny_actions", "confirm_actions")
 
@@ -128,8 +132,10 @@ class ConfigStore:
             stamp = None
         with self._lock:
             if stamp != self._stamp:
-                self._stamp = stamp
-                if stamp is None:
+                loaded, self._stamp = self._stamp, stamp
+                if stamp is None and loaded:  # deleted while running: the deny lists stay in force
+                    self.last_error = f"{self.path} is missing, using previous config"
+                elif stamp is None:
                     self._cfg = Config()
                 else:
                     try:

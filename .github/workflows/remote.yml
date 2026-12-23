@@ -1,0 +1,50 @@
+name: computer-mcp remote mode
+
+on:
+  push:
+    branches: [remote-connector]
+    paths:
+      - "computer-mcp/**"
+      - ".github/workflows/remote.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: computer-mcp
+
+jobs:
+  auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install "mcp>=2.3,<3" pytest psutil
+      - run: python -m pytest tests/test_remote_auth.py tests/test_remote_gate.py tests/test_tunnel.py
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: .\remote.cmd install
+      - run: .\.venv\Scripts\python.exe -m pip install -q pytest
+      - run: .\.venv\Scripts\python.exe -m pytest tests/test_remote_auth.py tests/test_remote_gate.py tests/test_tunnel.py
+      - run: .\.venv\Scripts\python.exe tests/remote_e2e_windows.py
+      - name: the pinned cloudflared downloads and matches its hash
+        run: .\.venv\Scripts\python.exe -c "import pathlib, subprocess; from computer_mcp.tunnel import cloudflared; subprocess.run([str(cloudflared(pathlib.Path('.runtime'), print)), '--version'], check=True)"
+      - name: the local mode still works
+        run: .\.venv\Scripts\python.exe tests/test_run_command.py
+      - run: .\remote.cmd uninstall

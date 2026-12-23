@@ -41,6 +41,19 @@ Claude Desktop: add `{"command": "<DIR>\\.venv\\Scripts\\python.exe", "args": ["
 To stop permission prompts for this server in Claude Code, add `"mcp__computer-mcp"` to `permissions.allow`
 in `~/.claude/settings.json`.
 
+## Remote mode
+
+Claude on claude.ai, in the apps and in Duet can reach this PC as a custom connector over HTTPS. Nothing starts by itself:
+the PC is reachable only while the `remote.cmd start` window is open, and Claude gets in only with a one-time code from it.
+
+```powershell
+.\remote.cmd install
+.\remote.cmd start      # prints the address for Claude and the code; Ctrl+C or `remote.cmd stop` = off
+```
+
+Only `run_command` is open by default, and that alone is full access with your Windows rights.
+Setup, limits and troubleshooting: [docs/REMOTE.md](docs/REMOTE.md) (in Russian).
+
 ## Tools
 
 | Group | Tools |
@@ -87,6 +100,7 @@ All deny lists ship empty (commented examples inside).
 | `[input]` | `allow_real_input`: `false`, `"visible"` or `true`, and idle-wait timings. |
 | `[workspace]` | Hidden agent windows, taskbar buttons, apps that are never hidden. |
 | `[overlay]`, `[output]`, `[actions]`, `[log]` | Cursor overlay, response size limits, timeouts, log file. |
+| `[remote]` | Port, tools and tunnel of the remote mode. Read once, at `remote.cmd start`. |
 
 ## Safety model
 
@@ -117,7 +131,10 @@ The tests in `tests/` open real windows (Explorer, Notepad, Paint). Run them onl
 ```
 
 (`test_stop.py`, `test_parallel_agents.py`, `test_explorer.py`, `test_get_state_filters.py`, `test_run_command.py`,
-`test_notepad_ru.py` and `test_draw_paint.py` work the same way.) There is no CI.
+`test_notepad_ru.py` and `test_draw_paint.py` work the same way.)
+
+The remote-mode tests (`test_tunnel.py`, `test_remote_*.py`) open no windows and are the only ones that run in CI:
+`pip install pytest`, then `python -m pytest tests/test_tunnel.py`.
 
 ## Uninstall
 

@@ -20,4 +20,15 @@ server that lets you control Windows apps. Do every step yourself; ask the user 
 6. Tell the user to fully restart the client (Claude Desktop: tray icon, Quit), then test with `list_windows`.
    A `computer-mcp control` panel with a Stop button appears on first use.
 
+## Remote mode (only if the user asks for it)
+
+Lets Claude on claude.ai, in the apps and in Duet reach this PC over the internet. Docs: `docs/REMOTE.md`.
+
+1. If a computer-mcp folder exists, run `git status --porcelain` in it. Clean git clone: `git pull --ff-only`. Local changes
+   or not a git folder: leave it as it is and clone into a new folder (`%USERPROFILE%\my-claude-remote`). Never overwrite local
+   changes or the user's `config.toml`; `start` finds the `config.toml` of the copy registered in Claude Code by itself.
+2. In the `computer-mcp` subfolder run `remote.cmd install`. It registers nothing and starts nothing.
+3. Stop here. Leave to the user: `remote.cmd start`, installing and signing in to Tailscale, adding the connector in Claude,
+   and the code from the window. Never ask for that code, read it or type it. Tell the user it is full access to the PC.
+
 Do not edit `server.py` or `computer_mcp/` to "make it work" without telling the user. Full docs: `docs/REFERENCE.md`.
