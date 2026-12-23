@@ -67,14 +67,15 @@ def run(ctx, command: str | None, argv: list[str] | None, shell: str, cwd: str |
             raise ToolError("argv must be a non-empty list of strings")
         args, via, line = list(argv), "argv", subprocess.list2cmdline(argv)
     elif shell == "cmd":
-        args, via, line = ["cmd.exe", "/d", "/s", "/c", command], "cmd", command
+        # one string: as a list, the quotes inside `command` would become \", which cmd does not understand
+        args, via, line = f'cmd.exe /d /s /c "{command}"', "cmd", command
     elif shell == "powershell":
         args = ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
                 "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + command]
         via, line = "powershell", command
     else:
         raise ToolError("shell must be 'cmd' or 'powershell'")
-    exe = args[0].strip().strip('"')
+    exe = "cmd.exe" if via == "cmd" else args[0].strip().strip('"')
     policy.check_command(cfg, line)
     if os.path.isabs(exe):
         policy.check_path(cfg, exe)
